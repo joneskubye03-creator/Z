@@ -31,7 +31,8 @@ export default function Home() {
   const extProvinces = [...PROVINCES, PROVINCES[0], PROVINCES[1]];
   const [provAnimating, setProvAnimating] = useState(true);
 
-  const currentProvince = PROVINCES[activeProvinceIdx];
+  const safeProvinceIdx = activeProvinceIdx % PROVINCES.length;
+  const currentProvince = PROVINCES[safeProvinceIdx];
   const places = selectedProvince ? PROVINCE_PLACES[selectedProvince] || [] : [];
   const extPlaces = places.length > 0 ? [...places, places[0], places[1]] : [];
 
@@ -43,7 +44,7 @@ export default function Home() {
 
   // Nav items
   const navItems = inProvinceView
-    ? PROVINCES.map((p, i) => ({ id: p.id, label: p.name, isActive: i === activeProvinceIdx }))
+    ? PROVINCES.map((p, i) => ({ id: p.id, label: p.name, isActive: i === safeProvinceIdx }))
     : places.map((p, i) => ({ id: p.id, label: p.name, isActive: i === activePlaceIdx }));
 
   const startAutoSlide = useCallback(() => {
