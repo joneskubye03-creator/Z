@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { MapPin, Heart, ChevronRight, ArrowLeft } from "lucide-react";
+import { Heart, ChevronRight, ArrowLeft } from "lucide-react";
 import Header from "@/components/Header";
 import BottomNav from "@/components/BottomNav";
 import GalleryModal from "@/components/GalleryModal";
@@ -12,6 +12,7 @@ const CARD_H = 172;
 const ACTIVE_H = 192;
 const GAP = 8;
 const STEP = CARD_W + GAP; // 140px per slot
+const HIGHLIGHT_LEFT = 8;
 
 type Place = { id: string; name: string; tagline: string; img: string };
 
@@ -21,32 +22,35 @@ export default function Home() {
   const [activePlaceIdx, setActivePlaceIdx] = useState(0);
   const [galleryPlace, setGalleryPlace] = useState<Place | null>(null);
   const [transitioning, setTransitioning] = useState(false);
-  const [bgOpacity, setBgOpacity] = useState(1);
+
+  // Separate animation flags for smooth infinite loops
+  const [provAnimating, setProvAnimating] = useState(true);
+  const [placeAnimating, setPlaceAnimating] = useState(true);
 
   const autoTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const touchStartX = useRef(0);
   const touchStartY = useRef(0);
 
-  // Province carousel infinite: extend with head copies at end
-  const extProvinces = [...PROVINCES, PROVINCES[0], PROVINCES[1]];
-  const [provAnimating, setProvAnimating] = useState(true);
-
   const safeProvinceIdx = activeProvinceIdx % PROVINCES.length;
   const currentProvince = PROVINCES[safeProvinceIdx];
   const places = selectedProvince ? PROVINCE_PLACES[selectedProvince] || [] : [];
+
+  // Extended arrays for seamless infinite loop (original + 2 head copies)
+  const extProvinces = [...PROVINCES, PROVINCES[0], PROVINCES[1]];
   const extPlaces = places.length > 0 ? [...places, places[0], places[1]] : [];
 
-  // Determine items in carousel
   const inProvinceView = !selectedProvince;
   const activeIdx = inProvinceView ? activeProvinceIdx : activePlaceIdx;
-  const extItems = inProvinceView ? extProvinces : extPlaces;
   const totalItems = inProvinceView ? PROVINCES.length : places.length;
 
-  // Nav items
+  // Translate: active card aligns to the fixed highlight at HIGHLIGHT_LEFT
+  const translateX = -(activeIdx * STEP) + HIGHLIGHT_LEFT;
+
   const navItems = inProvinceView
     ? PROVINCES.map((p, i) => ({ id: p.id, label: p.name, isActive: i === safeProvinceIdx }))
-    : places.map((p, i) => ({ id: p.id, label: p.name, isActive: i === activePlaceIdx }));
+    : places.map((p, i) => ({ id: p.id, label: p.name, isActive: i === activePlaceIdx % places.length }));
 
+  // ── Auto-slide (same mechanic for both province & place) ──────────────────
   const startAutoSlide = useCallback(() => {
     if (autoTimerRef.current) clearInterval(autoTimerRef.current);
     autoTimerRef.current = setInterval(() => {
@@ -54,12 +58,13 @@ export default function Home() {
         setActiveProvinceIdx(prev => {
           const next = prev + 1;
           if (next >= PROVINCES.length) {
+            // Let the transition to the extended copy complete, then snap back
             setTimeout(() => {
               setProvAnimating(false);
               setActiveProvinceIdx(0);
-              setTimeout(() => setProvAnimating(true), 50);
+              setTimeout(() => setProvAnimating(true), 30);
             }, 450);
-            return next; // allow transition to extended item first
+            return next;
           }
           return next;
         });
@@ -67,7 +72,12 @@ export default function Home() {
         setActivePlaceIdx(prev => {
           const next = prev + 1;
           if (next >= places.length) {
-            return 0;
+            setTimeout(() => {
+              setPlaceAnimating(false);
+              setActivePlaceIdx(0);
+              setTimeout(() => setPlaceAnimating(true), 30);
+            }, 450);
+            return next;
           }
           return next;
         });
@@ -80,6 +90,7 @@ export default function Home() {
     return () => { if (autoTimerRef.current) clearInterval(autoTimerRef.current); };
   }, [startAutoSlide]);
 
+  // ── Manual navigation ─────────────────────────────────────────────────────
   const goNext = () => {
     if (autoTimerRef.current) clearInterval(autoTimerRef.current);
     if (inProvinceView) {
@@ -113,11 +124,13 @@ export default function Home() {
     }
   };
 
+  // ── Province → Place transition ───────────────────────────────────────────
   const handleProvinceCardTap = (provinceId: string) => {
     if (transitioning) return;
     setTransitioning(true);
     setSelectedProvince(provinceId);
     setActivePlaceIdx(0);
+    setPlaceAnimating(true);
     setTimeout(() => setTransitioning(false), 600);
   };
 
@@ -135,16 +148,17 @@ export default function Home() {
     startAutoSlide();
   };
 
-  // Translate so activeIdx card aligns to a "highlight" at x=8 inside carousel
-  const HIGHLIGHT_LEFT = 8;
-  const translateX = -(activeIdx * STEP) + HIGHLIGHT_LEFT;
+  // Active province name shown above cards
+  const displayProvinceName = inProvinceView
+    ? currentProvince.name
+    : PROVINCES.find(p => p.id === selectedProvince)?.name ?? "";
 
   return (
     <div
       className="relative overflow-hidden"
       style={{ width: "100%", height: "100vh", maxWidth: "430px", margin: "0 auto" }}
     >
-      {/* Background image with crossfade */}
+      {/* ── Dynamic background crossfade ── */}
       <AnimatePresence>
         <motion.div
           key={currentProvince.id}
@@ -162,13 +176,12 @@ export default function Home() {
           }}
         />
       </AnimatePresence>
-      {/* Dark overlay */}
       <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.58)", zIndex: 1 }} />
 
-      {/* Header */}
-      <Header subtitle={inProvinceView ? currentProvince.name : selectedProvince ? PROVINCES.find(p => p.id === selectedProvince)?.name : undefined} />
+      {/* ── Header (no subtitle – title moved below) ── */}
+      <Header />
 
-      {/* Content */}
+      {/* ── Content ── */}
       <div
         style={{
           position: "absolute",
@@ -176,29 +189,57 @@ export default function Home() {
           zIndex: 2,
           display: "flex",
           flexDirection: "column",
-          paddingTop: "98px",
+          paddingTop: "82px",   // tighter since header no longer has subtitle
           paddingBottom: "64px",
         }}
       >
-        {/* Back button (when viewing places) */}
-        {selectedProvince && (
-          <motion.button
-            initial={{ opacity: 0, x: -10 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: -10 }}
-            data-testid="button-back-to-provinces"
-            onClick={handleBack}
-            className="flex items-center gap-1.5 px-4 mb-1"
-            style={{ color: "#3a7d44", fontSize: "0.78rem", fontWeight: 600 }}
-          >
-            <ArrowLeft size={14} />
-            Back to provinces
-          </motion.button>
-        )}
+        {/* Province / Place title — BIG, above cards */}
+        <div className="px-4 pt-1 pb-1 flex items-center gap-2">
+          {selectedProvince && (
+            <button
+              data-testid="button-back-to-provinces"
+              onClick={handleBack}
+              style={{
+                background: "rgba(58,125,68,0.15)",
+                border: "1px solid rgba(58,125,68,0.5)",
+                borderRadius: "50%",
+                width: "28px",
+                height: "28px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                cursor: "pointer",
+                flexShrink: 0,
+              }}
+            >
+              <ArrowLeft size={14} style={{ color: "#3a7d44" }} />
+            </button>
+          )}
+          <AnimatePresence mode="wait">
+            <motion.h2
+              key={displayProvinceName}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.35 }}
+              style={{
+                color: "#fff",
+                fontSize: "1.35rem",
+                fontWeight: 700,
+                lineHeight: 1.2,
+                letterSpacing: "-0.02em",
+                textShadow: "0 2px 8px rgba(0,0,0,0.5)",
+              }}
+            >
+              {displayProvinceName}
+            </motion.h2>
+          </AnimatePresence>
+        </div>
 
-        {/* Main body: left nav + carousel */}
+        {/* ── Main body: left nav + carousel ── */}
         <div className="flex flex-1 overflow-hidden" style={{ minHeight: 0 }}>
-          {/* Left Navigation */}
+
+          {/* Left navigation */}
           <div
             className="flex flex-col justify-center overflow-y-auto scrollbar-hide"
             style={{ width: "115px", flexShrink: 0, paddingLeft: "10px", paddingRight: "4px" }}
@@ -232,10 +273,7 @@ export default function Home() {
                         }}
                       />
                     ) : (
-                      <Heart
-                        size={10}
-                        style={{ color: "rgba(255,255,255,0.4)", flexShrink: 0 }}
-                      />
+                      <Heart size={10} style={{ color: "rgba(255,255,255,0.4)", flexShrink: 0 }} />
                     )}
                     <span
                       style={{
@@ -254,7 +292,7 @@ export default function Home() {
             </AnimatePresence>
           </div>
 
-          {/* Carousel */}
+          {/* ── Carousel area ── */}
           <div
             className="flex-1 relative overflow-hidden"
             style={{ paddingTop: "4px", paddingBottom: "4px" }}
@@ -262,7 +300,7 @@ export default function Home() {
             onTouchEnd={handleTouchEnd}
             data-testid="carousel-container"
           >
-            {/* Green highlight box (fixed) */}
+            {/* Fixed green highlight box */}
             <div
               className="province-highlight"
               style={{
@@ -277,35 +315,38 @@ export default function Home() {
               }}
             />
 
-            {/* Card track */}
+            {/* ── Province card track ── */}
             <AnimatePresence mode="wait">
               {inProvinceView ? (
                 <motion.div
                   key="province-track"
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
-                  exit={{ opacity: 0, scale: 0.9 }}
-                  transition={{ duration: 0.35 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.3 }}
                   style={{
                     display: "flex",
                     gap: `${GAP}px`,
                     transform: `translateX(${translateX}px)`,
-                    transition: provAnimating ? "transform 0.45s cubic-bezier(0.4,0,0.2,1)" : "none",
+                    transition: provAnimating
+                      ? "transform 0.45s cubic-bezier(0.4,0,0.2,1)"
+                      : "none",
                     alignItems: "center",
                     height: "100%",
-                    paddingLeft: "0px",
+                    willChange: "transform",
                   }}
                 >
                   {extProvinces.map((prov, idx) => {
-                    const isActive = idx === activeProvinceIdx || (activeProvinceIdx >= PROVINCES.length && idx === activeProvinceIdx - PROVINCES.length);
+                    const isActive =
+                      idx === activeProvinceIdx ||
+                      (activeProvinceIdx >= PROVINCES.length && idx === 0);
                     const w = isActive ? ACTIVE_W : CARD_W;
                     const h = isActive ? ACTIVE_H : CARD_H;
                     return (
-                      <motion.button
-                        key={`${prov.id}-${idx}`}
+                      <button
+                        key={`prov-${idx}`}
                         data-testid={`card-province-${prov.id}-${idx}`}
                         onClick={() => handleProvinceCardTap(prov.id)}
-                        whileTap={{ scale: 0.96 }}
                         style={{
                           width: `${w}px`,
                           height: `${h}px`,
@@ -314,8 +355,8 @@ export default function Home() {
                           overflow: "hidden",
                           position: "relative",
                           cursor: "pointer",
-                          opacity: isActive ? 1 : 0.6,
-                          transition: "all 0.45s cubic-bezier(0.4,0,0.2,1)",
+                          opacity: isActive ? 1 : 0.55,
+                          transition: "width 0.45s cubic-bezier(0.4,0,0.2,1), height 0.45s cubic-bezier(0.4,0,0.2,1), opacity 0.45s ease",
                           border: "none",
                           padding: 0,
                         }}
@@ -325,59 +366,47 @@ export default function Home() {
                           alt={prov.name}
                           style={{ width: "100%", height: "100%", objectFit: "cover" }}
                         />
-                        <div
-                          style={{
-                            position: "absolute",
-                            inset: 0,
-                            background: "linear-gradient(to top, rgba(0,0,0,0.75) 0%, rgba(0,0,0,0.1) 60%)",
-                          }}
-                        />
-                        <div
-                          style={{
-                            position: "absolute",
-                            bottom: 0,
-                            left: 0,
-                            right: 0,
-                            padding: "10px 10px",
-                          }}
-                        >
+                        <div style={{ position: "absolute", inset: 0, background: "linear-gradient(to top, rgba(0,0,0,0.78) 0%, rgba(0,0,0,0.08) 60%)" }} />
+                        <div style={{ position: "absolute", bottom: 0, left: 0, right: 0, padding: "10px" }}>
                           <p style={{ color: "#fff", fontSize: "0.72rem", fontWeight: 600, lineHeight: 1.3 }}>
                             {prov.name}
                           </p>
                         </div>
-                      </motion.button>
+                      </button>
                     );
                   })}
                 </motion.div>
               ) : (
+                /* ── Place card track — identical mechanics to province ── */
                 <motion.div
                   key={`place-track-${selectedProvince}`}
-                  initial={{ opacity: 0, scale: 0.8 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.8 }}
-                  transition={{ type: "spring", damping: 22, stiffness: 260, delay: 0.05 }}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.3 }}
                   style={{
                     display: "flex",
                     gap: `${GAP}px`,
                     transform: `translateX(${translateX}px)`,
-                    transition: "transform 0.45s cubic-bezier(0.4,0,0.2,1)",
+                    transition: placeAnimating
+                      ? "transform 0.45s cubic-bezier(0.4,0,0.2,1)"
+                      : "none",
                     alignItems: "center",
                     height: "100%",
+                    willChange: "transform",
                   }}
                 >
                   {extPlaces.map((place, idx) => {
-                    const isActive = idx === activePlaceIdx;
+                    const isActive =
+                      idx === activePlaceIdx ||
+                      (activePlaceIdx >= places.length && idx === 0);
                     const w = isActive ? ACTIVE_W : CARD_W;
                     const h = isActive ? ACTIVE_H : CARD_H;
                     return (
-                      <motion.button
-                        key={`${place.id}-${idx}`}
+                      <button
+                        key={`place-${idx}`}
                         data-testid={`card-place-${place.id}-${idx}`}
                         onClick={() => setGalleryPlace(place)}
-                        whileTap={{ scale: 0.96 }}
-                        initial={{ scale: 0.4, opacity: 0 }}
-                        animate={{ scale: 1, opacity: isActive ? 1 : 0.6 }}
-                        transition={{ type: "spring", damping: 22, stiffness: 260, delay: idx * 0.05 }}
                         style={{
                           width: `${w}px`,
                           height: `${h}px`,
@@ -386,9 +415,10 @@ export default function Home() {
                           overflow: "hidden",
                           position: "relative",
                           cursor: "pointer",
+                          opacity: isActive ? 1 : 0.55,
+                          transition: "width 0.45s cubic-bezier(0.4,0,0.2,1), height 0.45s cubic-bezier(0.4,0,0.2,1), opacity 0.45s ease",
                           border: "none",
                           padding: 0,
-                          transition: "width 0.45s, height 0.45s",
                         }}
                       >
                         <img
@@ -396,13 +426,7 @@ export default function Home() {
                           alt={place.name}
                           style={{ width: "100%", height: "100%", objectFit: "cover" }}
                         />
-                        <div
-                          style={{
-                            position: "absolute",
-                            inset: 0,
-                            background: "linear-gradient(to top, rgba(0,0,0,0.8) 0%, rgba(0,0,0,0.05) 55%)",
-                          }}
-                        />
+                        <div style={{ position: "absolute", inset: 0, background: "linear-gradient(to top, rgba(0,0,0,0.82) 0%, rgba(0,0,0,0.05) 55%)" }} />
                         <div style={{ position: "absolute", bottom: 0, left: 0, right: 0, padding: "8px" }}>
                           <p style={{ color: "#fff", fontSize: "0.72rem", fontWeight: 700, lineHeight: 1.2 }}>
                             {place.name}
@@ -410,15 +434,12 @@ export default function Home() {
                           <p style={{ color: "rgba(255,255,255,0.75)", fontSize: "0.62rem", marginTop: "2px", lineHeight: 1.2 }}>
                             {place.tagline}
                           </p>
-                          <div
-                            className="flex items-center gap-1 mt-1.5"
-                            style={{ color: "rgba(255,255,255,0.7)", fontSize: "0.58rem" }}
-                          >
+                          <div className="flex items-center gap-1 mt-1.5" style={{ color: "rgba(255,255,255,0.65)", fontSize: "0.58rem" }}>
                             <span>Tap to view more</span>
                             <ChevronRight size={9} />
                           </div>
                         </div>
-                      </motion.button>
+                      </button>
                     );
                   })}
                 </motion.div>
@@ -427,12 +448,11 @@ export default function Home() {
           </div>
         </div>
 
-        {/* Dots indicator */}
+        {/* Dots */}
         <div className="flex items-center justify-center gap-1.5 py-2">
           {Array.from({ length: Math.min(totalItems, 5) }).map((_, i) => {
-            const isActive = inProvinceView
-              ? i === activeProvinceIdx % 5
-              : i === activePlaceIdx % 5;
+            const safeIdx = inProvinceView ? safeProvinceIdx : activePlaceIdx % places.length;
+            const isActive = i === safeIdx % 5;
             return (
               <div
                 key={i}
@@ -451,7 +471,6 @@ export default function Home() {
 
       <BottomNav />
 
-      {/* Gallery Modal */}
       <GalleryModal place={galleryPlace} onClose={() => setGalleryPlace(null)} />
     </div>
   );
